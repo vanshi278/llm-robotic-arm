@@ -1,0 +1,20 @@
+# --- Core (required) ---
+# Physics simulation + robot model
+pybullet>=3.2.5
+numpy>=1.24
+
+# LLM "brain" (Gemini) with structured / function-calling output
+google-genai>=1.0
+pydantic>=2.0
+
+# --- Web frontend (app.py) ---
+flask>=3.0
+pillow>=10.0
+gunicorn>=21.0
+
+# --- Voice input (optional, Milestone 4) ---
+# Local, offline speech-to-text — FREE, no API/usage cost. Desktop only.
+# Enable with:  pip install faster-whisper sounddevice
+#
+# faster-whisper>=1.0
+# sounddevice>=0.4

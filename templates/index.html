@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LLM Robotic Arm — Live Sandbox</title>
+<style>
+  :root{
+    --bg:#0c0f17; --panel:#141a26; --panel2:#1b2333; --line:#26303f;
+    --txt:#e6edf6; --muted:#8b9bb3; --accent:#4da3ff; --accent2:#37e0a0;
+    --warn:#ffb454; --err:#ff6b6b; --mono:"SFMono-Regular", Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 70% -10%,#16203200,#0c0f17),var(--bg);
+    color:var(--txt);font-family:Inter,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{padding:18px 26px;border-bottom:1px solid var(--line);display:flex;
+    align-items:center;gap:14px}
+  header h1{font-size:18px;margin:0;font-weight:650;letter-spacing:.2px}
+  header .tag{font-size:12px;color:var(--muted)}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--accent2);
+    box-shadow:0 0 10px var(--accent2)}
+  .wrap{display:grid;grid-template-columns:1.35fr 1fr;gap:18px;padding:22px;
+    max-width:1180px;margin:0 auto}
+  @media (max-width:900px){.wrap{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    overflow:hidden}
+  .card h2{font-size:12px;text-transform:uppercase;letter-spacing:1.4px;
+    color:var(--muted);margin:0;padding:14px 16px;border-bottom:1px solid var(--line)}
+  .viewport{position:relative;background:#05070c}
+  .viewport img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover}
+  .viewport .badge{position:absolute;top:10px;left:10px;background:#0009;border:1px solid var(--line);
+    color:var(--muted);font-size:11px;padding:4px 9px;border-radius:20px;backdrop-filter:blur(4px)}
+  .pad{padding:16px}
+  .row{display:flex;gap:8px}
+  input[type=text]{flex:1;background:var(--panel2);border:1px solid var(--line);
+    color:var(--txt);border-radius:10px;padding:12px 14px;font-size:14px;outline:none}
+  input[type=text]:focus{border-color:var(--accent)}
+  button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);
+    color:var(--txt);border-radius:10px;padding:11px 15px;font-size:14px;transition:.15s}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:linear-gradient(180deg,#4da3ff,#2f7fe0);border-color:#2f7fe0;
+    color:#fff;font-weight:600}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .examples{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .chip{font-size:12.5px;color:var(--muted);background:#0e1420;border:1px solid var(--line);
+    padding:7px 11px;border-radius:20px}
+  .chip:hover{color:var(--txt);border-color:var(--accent)}
+  .log{font-family:var(--mono);font-size:12.5px;line-height:1.7;background:#0a0e16;
+    border:1px solid var(--line);border-radius:10px;padding:12px 14px;height:230px;
+    overflow:auto;white-space:pre-wrap}
+  .log .gemini{color:var(--accent)}
+  .log .ok{color:var(--accent2)}
+  .log .warn{color:var(--warn)}
+  .log .err{color:var(--err)}
+  .log .sys{color:var(--muted)}
+  .state{font-family:var(--mono);font-size:12px;color:var(--muted);
+    background:#0a0e16;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .banner{margin:0 22px;padding:10px 14px;border:1px solid var(--warn);background:#2a210f;
+    color:var(--warn);border-radius:10px;font-size:13px}
+  .muted{color:var(--muted);font-size:12.5px;margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot"></span>
+  <h1>LLM Robotic Arm</h1>
+  <span class="tag">natural language → Gemini → kinematics → PyBullet Panda</span>
+</header>
+
+{% if not llm_ready %}
+<p class="banner">⚠ The server has no <code>GEMINI_API_KEY</code> set, so commands won't plan.
+Add it as a Space secret and restart.</p>
+{% endif %}
+
+<div class="wrap">
+  <!-- Live view -->
+  <div class="card">
+    <h2>Live View</h2>
+    <div class="viewport">
+      <img id="view" src="/frame.png" alt="robot view"/>
+      <span class="badge" id="badge">● live</span>
+    </div>
+    <div class="pad">
+      <div class="row">
+        <input id="cmd" type="text" autocomplete="off"
+          placeholder='e.g. "pick up the red block and place it where the blue block is"'/>
+        <button class="primary" id="send">Send</button>
+        <button id="reset" title="Reset the scene">Reset</button>
+      </div>
+      <div class="examples" id="examples"></div>
+      <div class="muted">A new command instantly interrupts the current motion.</div>
+    </div>
+  </div>
+
+  <!-- Console -->
+  <div class="card">
+    <h2>Planner &amp; Control Log</h2>
+    <div class="pad">
+      <div class="log" id="log"><span class="sys">[SYS] Ready. Type a command above.</span></div>
+      <h2 style="border:0;padding:14px 0 8px">World State</h2>
+      <div class="state" id="state">loading…</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const EXAMPLES = [
+  "touch the red block",
+  "hover 10 cm above the blue block",
+  "pick up the red block and place it where the blue block is",
+  "move the blue block 15 cm to the left",
+  "open the gripper", "go home",
+];
+const $ = s => document.querySelector(s);
+const logEl = $("#log"), stateEl = $("#state"), view = $("#view");
+
+// Refresh the live render.
+setInterval(() => { view.src = "/frame.png?t=" + Date.now(); }, 140);
+
+function classify(line){
+  if(line.includes("[GEMINI]")) return "gemini";
+  if(line.includes("✅")) return "ok";
+  if(line.includes("⚠")) return "warn";
+  if(line.toLowerCase().includes("error")||line.includes("❌")) return "err";
+  return "sys";
+}
+function addLog(lines){
+  for(const l of lines){
+    const span = document.createElement("span");
+    span.className = classify(l); span.textContent = l + "\n";
+    logEl.appendChild(span);
+  }
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function showState(s){
+  if(!s||!s.objects){stateEl.textContent="—";return;}
+  let t = `gripper: ${s.gripper?.state}${s.gripper?.holding? " · holding "+s.gripper.holding:""}\n`;
+  t += `end-effector: [${(s.robot_end_effector||[]).map(n=>n.toFixed(3)).join(", ")}]\n`;
+  for(const [k,v] of Object.entries(s.objects)) t += `${k}: [${v.map(n=>n.toFixed(3)).join(", ")}]\n`;
+  stateEl.textContent = t.trim();
+}
+
+let busy = false;
+async function send(text){
+  if(busy || !text) return;
+  busy = true; $("#send").disabled = true;
+  addLog([`\n[USER] ${text}`]);
+  try{
+    const r = await fetch("/command",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({text})});
+    const d = await r.json();
+    addLog(d.log||[]);
+    if(d.state) showState(d.state);
+  }catch(e){ addLog(["[SYS] network error: "+e]); }
+  busy = false; $("#send").disabled = false;
+}
+
+$("#send").onclick = () => { const v=$("#cmd").value.trim(); $("#cmd").value=""; send(v); };
+$("#cmd").addEventListener("keydown", e => { if(e.key==="Enter"){ $("#send").click(); }});
+$("#reset").onclick = async () => {
+  addLog(["\n[USER] reset scene"]);
+  const r = await fetch("/reset",{method:"POST"}); const d = await r.json();
+  addLog([`[SYS] ${d.message||d.status}`]); if(d.state) showState(d.state);
+};
+
+const ex = $("#examples");
+EXAMPLES.forEach(t => { const b=document.createElement("button");
+  b.className="chip"; b.textContent=t; b.onclick=()=>send(t); ex.appendChild(b); });
+
+fetch("/state").then(r=>r.json()).then(showState).catch(()=>{});
+</script>
+</body>
+</html>

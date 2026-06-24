@@ -1,0 +1,18 @@
+# Secrets — never commit
+api_key.txt
+.env
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Large local installers / envs (not part of the project)
+Miniforge3-*.sh
+.sixth/
+
+# OS
+.DS_Store
