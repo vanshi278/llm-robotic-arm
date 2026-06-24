@@ -71,6 +71,7 @@ class RobotBrain:
     def __init__(self, api_key=None, model_name=None):
         self.client = genai.Client(api_key=api_key or config.GEMINI_API_KEY)
         self.model_name = model_name or config.GEMINI_MODEL
+        self.last_error = ""  # human-readable reason the last call failed (if any)
 
     def _system_instruction(self, available_objects):
         return f"""
@@ -122,7 +123,7 @@ USER COMMAND: "{user_text}"
             "response_schema": RobotAction,
             "temperature": 0.1,
         }
-        # Retry transient server errors (503 overload / 429 rate limit) with backoff.
+        self.last_error = ""
         for attempt in range(3):
             try:
                 response = self.client.models.generate_content(
@@ -131,11 +132,27 @@ USER COMMAND: "{user_text}"
                 return json.loads(response.text)
             except Exception as e:
                 msg = str(e)
-                transient = any(c in msg for c in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"))
-                if transient and attempt < 2:
-                    wait = 1.5 * (attempt + 1)
-                    print(f"[SYS] Gemini busy, retrying in {wait:.0f}s...")
+                daily_quota = "429" in msg and ("PerDay" in msg or "per day" in msg)
+                busy = "503" in msg or "UNAVAILABLE" in msg
+                rate = "429" in msg and not daily_quota  # per-minute rate limit
+                if daily_quota:
+                    # Retrying won't help for ~24h — fail fast with a clear reason.
+                    self.last_error = (
+                        f"Daily free-tier quota reached for '{self.model_name}'. "
+                        "Set the GEMINI_MODEL secret to another model (e.g. "
+                        "gemini-2.0-flash) or wait for the daily reset."
+                    )
+                    print(f"[SYS] {self.last_error}")
+                    return None
+                if (busy or rate) and attempt < 2:
+                    wait = 2.0 * (attempt + 1)
+                    print(f"[SYS] Gemini {'busy' if busy else 'rate-limited'}, "
+                          f"retrying in {wait:.0f}s...")
                     time.sleep(wait)
                     continue
+                self.last_error = (
+                    "Gemini is busy (high demand) — please try again in a moment."
+                    if busy else f"Gemini error: {msg[:140]}"
+                )
                 print(f"\n[Brain Error] {e}")
                 return None

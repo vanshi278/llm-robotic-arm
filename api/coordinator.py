@@ -45,7 +45,8 @@ class Coordinator:
 
             action = self.brain.process_command(user_text, state, error_context)
             if not action:
-                out("[SYS] No valid plan from the LLM. Try rephrasing.")
+                reason = getattr(self.brain, "last_error", "") or "no valid plan — try rephrasing."
+                out(f"[SYS] {reason}")
                 return "error", log
             if action.get("reasoning"):
                 out(f"[GEMINI] {action['reasoning'].strip()}")

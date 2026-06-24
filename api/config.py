@@ -25,7 +25,9 @@ def _load_gemini_key():
 
 
 GEMINI_API_KEY = _load_gemini_key()
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+# flash-lite has a much larger free-tier daily quota than gemini-2.5-flash
+# (which is only ~20 requests/day on the free tier). Override with GEMINI_MODEL.
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash-lite")
 
 # ---------------------------------------------------------------------------
 # Simulation / kinematics
@@ -34,7 +36,8 @@ USE_GUI = os.environ.get("ROBOT_GUI", "1") != "0"
 SIM_HZ = 240.0                      # physics step frequency
 REACH_RADIUS = 0.85                 # max distance (m) of EE target from base
 POSITION_TOLERANCE = 0.025          # how close (m) counts as "arrived"
-MOVE_TIMEOUT_STEPS = 600            # max sim steps to reach a target before giving up
+MOVE_TIMEOUT_STEPS = 1000           # max sim steps to reach a target before giving up
+SETTLE_STEPS = 60                   # extra steps to let the arm converge tightly on target
 GRASP_DISTANCE = 0.06              # how close the EE must be to grab an object (m)
 
 # Number of times the LLM is allowed to re-plan after a deterministic failure.

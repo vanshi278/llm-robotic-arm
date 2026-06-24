@@ -203,15 +203,21 @@ class SimulationManager:
                 f"(best the arm can do is {predicted_err:.3f}m away)"
             )
         self.robot.set_arm_target(angles)
+        reached = False
         for _ in range(config.MOVE_TIMEOUT_STEPS):
             if self._preempt.is_set():
                 return "preempted", "interrupted by new command"
             self._tick()
             if self.robot.ee_distance_to(target_xyz) < config.POSITION_TOLERANCE:
-                return "ok", "arrived"
-        # Timed out — accept if we got reasonably close, else report failure.
+                reached = True
+                break
+        # Settle onto the IK solution: the loop above exits the instant it first
+        # touches tolerance (still mid-motion), and idle mode stops stepping — so
+        # without this the arm would freeze part-way and look "stopped short".
+        if not self._settle(config.SETTLE_STEPS):
+            return "preempted", "interrupted by new command"
         d = self.robot.ee_distance_to(target_xyz)
-        if d < config.POSITION_TOLERANCE * 2.5:
+        if reached or d < config.POSITION_TOLERANCE * 1.6:
             return "ok", f"arrived (within {d:.3f}m)"
         return "failed", (
             f"could not converge on {self.robot._fmt(target_xyz)} "
