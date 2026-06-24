@@ -1,0 +1,29 @@
+name: Deploy to Hugging Face Space
+
+# Auto-pushes this repo to the HF Space on every push to main.
+# Requires a repo secret HF_TOKEN = a Hugging Face *write* access token.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:        # allows manual "Run workflow" from the Actions tab
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::error::HF_TOKEN secret is not set. Add it in repo Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+          git push --force \
+            "https://Vanshi278:${HF_TOKEN}@huggingface.co/spaces/Vanshi278/robotic-arm" \
+            HEAD:main
