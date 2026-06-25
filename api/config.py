@@ -25,9 +25,21 @@ def _load_gemini_key():
 
 
 GEMINI_API_KEY = _load_gemini_key()
-# flash-lite has a much larger free-tier daily quota than gemini-2.5-flash
-# (which is only ~20 requests/day on the free tier). Override with GEMINI_MODEL.
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash-lite")
+
+# Free-tier daily quotas are low and per-model. The brain tries these in order
+# and, when one model's DAILY quota is exhausted, automatically falls through to
+# the next — each has its own bucket, so this multiplies the usable budget.
+_DEFAULT_MODELS = [
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+    "gemini-2.0-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-flash-latest",
+]
+# Optional explicit primary via the GEMINI_MODEL secret (tried first).
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip()
+GEMINI_MODELS = ([GEMINI_MODEL] if GEMINI_MODEL else []) + \
+    [m for m in _DEFAULT_MODELS if m != GEMINI_MODEL]
 
 # ---------------------------------------------------------------------------
 # Simulation / kinematics

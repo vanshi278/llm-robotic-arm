@@ -75,28 +75,11 @@ class Coordinator:
         return "failed", log
 
     # ---------------------------------------------------------------- helpers
+    MAX_OFFSET = 0.3   # plausible offset magnitude (m); larger == model dumped a coordinate
+
     def _build_command(self, action):
         """Map an LLM action dict -> (Command, error_string)."""
         act = action.get("action_type")
-        frame = action.get("reference_frame", "world") or "world"
-        coords = action.get("destination_coords", {}) or {}
-        offset = [coords.get("x", 0.0), coords.get("y", 0.0), coords.get("z", 0.0)]
-
-        if act in ("move_to", "hover"):
-            target = self.sim.resolve_reference_frame(offset, frame)
-            if target is None:
-                return None, f"unknown reference frame '{frame}'"
-            return Command(sim_actions.MOVE_TO, {"target_xyz": target}), None
-
-        if act == "pick_and_place":
-            obj = action.get("target_object_id", "")
-            if not obj:
-                return None, "pick_and_place requires a target_object_id"
-            dest = self.sim.resolve_reference_frame(offset, frame)
-            if dest is None:
-                return None, f"unknown reference frame '{frame}'"
-            return Command(sim_actions.PICK_AND_PLACE,
-                           {"target_object_id": obj, "destination_xyz": dest}), None
 
         if act == "open_gripper":
             return Command(sim_actions.OPEN_GRIPPER), None
@@ -105,18 +88,60 @@ class Coordinator:
         if act == "home":
             return Command(sim_actions.HOME), None
 
+        objects = self.sim.get_state().get("objects", {})
+        offset = self._offset(action)
+
+        if act == "move_to":
+            obj = (action.get("target_object") or "").strip()
+            target, err = self._resolve_point(obj, offset, action, objects)
+            if err:
+                return None, err
+            return Command(sim_actions.MOVE_TO, {"target_xyz": target}), None
+
+        if act == "pick_and_place":
+            obj = (action.get("target_object") or "").strip()
+            if obj not in objects:
+                return None, f"pick_and_place needs a valid target_object (got '{obj}')"
+            place = (action.get("place_object") or "").strip()
+            dest, err = self._resolve_point(place, offset, action, objects)
+            if err:
+                return None, err
+            return Command(sim_actions.PICK_AND_PLACE,
+                           {"target_object_id": obj, "destination_xyz": dest}), None
+
         return None, f"unsupported action_type '{act}'"
+
+    def _resolve_point(self, obj_name, offset, action, objects):
+        """Resolve a point either as object-position+offset or as a raw coordinate.
+        Returns (xyz, error)."""
+        if obj_name:
+            if obj_name not in objects:
+                return None, f"unknown object '{obj_name}'"
+            base = objects[obj_name]
+            return [base[i] + offset[i] for i in range(3)], None
+        # No object named -> use raw coordinates (offset does not apply).
+        abs_xyz = [action.get("abs_x", 0.0), action.get("abs_y", 0.0), action.get("abs_z", 0.0)]
+        if all(abs(v) < 1e-6 for v in abs_xyz):
+            return None, "no target specified (name an object or give coordinates)"
+        return abs_xyz, None
+
+    def _offset(self, action):
+        """Read the offset, neutralising an implausibly large one (the model
+        likely dumped an absolute coordinate where a small offset belongs)."""
+        off = [action.get("offset_x", 0.0), action.get("offset_y", 0.0), action.get("offset_z", 0.0)]
+        if max(abs(v) for v in off) > self.MAX_OFFSET:
+            print(f"[SYS] Ignoring implausible offset {off} (treating as 0).")
+            return [0.0, 0.0, 0.0]
+        return off
 
     @staticmethod
     def _summarize(action):
         act = action.get("action_type")
+        off = (action.get("offset_x", 0), action.get("offset_y", 0), action.get("offset_z", 0))
         if act == "pick_and_place":
-            c = action.get("destination_coords", {})
-            return (f"pick_and_place {action.get('target_object_id')} -> "
-                    f"({c.get('x')},{c.get('y')},{c.get('z')}) in "
-                    f"{action.get('reference_frame')}")
-        if act in ("move_to", "hover"):
-            c = action.get("destination_coords", {})
-            return (f"{act} ({c.get('x')},{c.get('y')},{c.get('z')}) in "
-                    f"{action.get('reference_frame')}")
+            return (f"pick_and_place {action.get('target_object')} -> "
+                    f"{action.get('place_object') or 'coords'} +{off}")
+        if act == "move_to":
+            tgt = action.get("target_object") or "coords"
+            return f"move_to {tgt} +{off}"
         return act

@@ -142,9 +142,11 @@ python -m tests.e2e_llm_test   # full NL → Gemini → bridge → motion (uses 
 - **`api/simulation.py`** — `SimulationManager` owns PyBullet on the main thread
   (mac-safe GUI), keeps a thread-safe state snapshot, and executes commands in
   small chunks that check a preempt flag (interruptibility).
-- **`api/llm_agent.py`** — Gemini with a Pydantic `response_schema`
-  (`action_type`, `target_object_id`, `destination_coords`, `reference_frame`,
-  `gripper_state`). Retries transient 503/429 errors.
+- **`api/llm_agent.py`** — Gemini with a Pydantic `response_schema`. The LLM only
+  *names* objects (`target_object` / `place_object`) and supplies a **small**
+  `offset_*`; it never emits an object's coordinates (the server looks those up),
+  which prevents position double-counting. Retries transient 503/429 and **falls
+  through a list of models** when one model's daily free-tier quota is exhausted.
 - **`api/coordinator.py`** — the bridge: validates the action, transforms the
   reference frame to world coordinates, submits to the simulator, and on a
   kinematic failure feeds the error back to the LLM to re-plan.
