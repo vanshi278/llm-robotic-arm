@@ -2,7 +2,7 @@
 
 Runs the PyBullet world headless (offscreen rendering) and exposes:
     GET  /            -> the single-page UI
-    GET  /frame.png   -> latest rendered view of the scene
+    GET  /frame.jpg   -> latest rendered view of the scene (small JPEG)
     POST /command     -> {text}  ->  plan + execute, returns log + world state
     POST /reset       -> return blocks/arm to start
     GET  /state       -> current world model (JSON)
@@ -22,7 +22,7 @@ from api.simulation import SimulationManager, Command, RESET
 from api.llm_agent import RobotBrain
 from api.coordinator import Coordinator
 
-RENDER_SIZE = (640, 480)
+RENDER_SIZE = (480, 360)   # JPEG at this size renders fast even on free CPU
 
 app = Flask(__name__)
 
@@ -54,16 +54,20 @@ def index():
     return render_template("index.html", llm_ready=bool(config.GEMINI_API_KEY))
 
 
-@app.route("/frame.png")
+def _placeholder_jpeg():
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", RENDER_SIZE, (12, 15, 23)).save(buf, format="JPEG", quality=50)
+    return buf.getvalue()
+
+
+_PLACEHOLDER = _placeholder_jpeg()
+
+
+@app.route("/frame.jpg")
 def frame():
-    png = _manager.get_frame() if _manager else None
-    if not png:
-        # 1x1 transparent placeholder until the first frame is ready.
-        png = bytes.fromhex(
-            "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
-            "890000000a49444154789c6360000002000154a24f9b0000000049454e44ae426082"
-        )
-    resp = send_file(io.BytesIO(png), mimetype="image/png")
+    jpg = (_manager.get_frame() if _manager else None) or _PLACEHOLDER
+    resp = send_file(io.BytesIO(jpg), mimetype="image/jpeg")
     resp.headers["Cache-Control"] = "no-store"
     return resp
 

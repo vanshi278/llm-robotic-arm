@@ -77,7 +77,7 @@ Add it as a Space secret and restart.</p>
   <div class="card">
     <h2>Live View</h2>
     <div class="viewport">
-      <img id="view" src="/frame.png" alt="robot view"/>
+      <img id="view" alt="robot view"/>
       <span class="badge" id="badge">● live</span>
     </div>
     <div class="pad">
@@ -114,8 +114,12 @@ const EXAMPLES = [
 const $ = s => document.querySelector(s);
 const logEl = $("#log"), stateEl = $("#state"), view = $("#view");
 
-// Refresh the live render.
-setInterval(() => { view.src = "/frame.png?t=" + Date.now(); }, 140);
+// Refresh the live render with CHAINED polling: request the next frame only
+// after the current one finishes loading, so slow responses never pile up.
+function nextFrame(){ view.src = "/frame.jpg?t=" + Date.now(); }
+view.addEventListener("load",  () => setTimeout(nextFrame, 40));
+view.addEventListener("error", () => setTimeout(nextFrame, 300));
+nextFrame();
 
 function classify(line){
   if(line.includes("[GEMINI]")) return "gemini";

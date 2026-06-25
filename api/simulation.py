@@ -68,9 +68,9 @@ class SimulationManager:
 
         # Optional offscreen rendering (for the web frontend). render_size=(w,h).
         self.render_size = render_size
-        self._frame_png = None
+        self._frame = None            # latest JPEG bytes
         self._last_render = 0.0
-        self._render_interval = 0.08  # ~12 fps cap
+        self._render_interval = 0.10  # render rate cap; leaves CPU for physics
         if render_size:
             self._setup_camera(*render_size)
 
@@ -99,7 +99,7 @@ class SimulationManager:
 
     def get_frame(self):
         with self._lock:
-            return self._frame_png
+            return self._frame
 
     # ------------------------------------------------------------- rendering
     def _setup_camera(self, w, h):
@@ -114,7 +114,12 @@ class SimulationManager:
         )
 
     def _render(self):
-        """Render the scene to a PNG (runs in the sim thread only)."""
+        """Render the scene to a small JPEG (runs in the sim thread only).
+
+        JPEG at modest resolution is ~3x cheaper to encode than PNG and ~15x
+        smaller on the wire — critical on a free CPU host so rendering doesn't
+        starve the physics loop and stall the live view.
+        """
         import pybullet as p
         import numpy as np
         from PIL import Image
@@ -126,9 +131,9 @@ class SimulationManager:
         )
         arr = np.reshape(np.array(rgba, dtype=np.uint8), (self._cam_h, self._cam_w, 4))
         buf = io.BytesIO()
-        Image.fromarray(arr[:, :, :3], "RGB").save(buf, format="PNG")
+        Image.fromarray(arr[:, :, :3], "RGB").save(buf, format="JPEG", quality=60)
         with self._lock:
-            self._frame_png = buf.getvalue()
+            self._frame = buf.getvalue()
 
     # ------------------------------------------------------- main-thread loop
     def run(self):
